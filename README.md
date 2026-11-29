@@ -1,116 +1,175 @@
-# Pristine-RKHS — Reproducing Kernel Hilbert Space on CL Futures
+# Pristine-RKHS — Kernel Models on CME Futures
 
-**Traders@SMU · Quantitative Strategies · Spring 2026**
+**Traders@SMU · Quantitative Strategies · Spring and Fall 2026**
 
-Archive of the Quant Strategies sector project for Spring 2026: a
-walk-forward backtest of a multi-kernel RKHS strategy on CL (crude oil)
-futures, July 2023 – December 2024, built on 36.7M Databento trade ticks
-plus LOB snapshots and options statistics.
+Archive of the Quant Strategies RKHS project. In Spring 2026 it was a
+walk-forward backtest of a multi-kernel model on crude oil futures. In Fall
+2026 it became a test of where, if anywhere, that kind of model works: eight
+futures (CL, NG, HG, GC, ZC, ZT, ES, BTC), July 2023 – December 2024, with
+order-book depth for four of them (CL, NG, HG, ZC).
 
-Includes an August 2026 remediation pass. Read the next section before
-using any number from this repository.
+All results are historical tests.
 
 ---
 
-## Read this first
+## What we found
 
-**The headline result this project reported — Sharpe 1.56 — was not real,
-and neither is any number in the Runs 1–25 history.**
+**Next-day forecasts failed their controls. The information in order-book
+data is real, but it lasts seconds to minutes and is mostly about
+volatility.**
 
-Five bugs were found and fixed after the semester ended. Four were time
-alignment: features from different months were being lined up by row
-number, and the out-of-sample target was identically zero, so the model
-was scoring random drift as signal. The fifth leaked the future into every
-training bar through full-sample normalisation.
+Numbers in brackets are entries in the
+[decision log](docs/architecture_decisions.md). IC is the rank correlation
+between forecast and outcome.
 
-Fixing them did not rescue the result. It exposed a second, larger
-problem: **the performance metric itself does not work.** We tested it by
-shuffling the answer key — permuting the target so nothing could predict
-it by construction — and that scored *better* than the real strategy
-(1.15 vs 0.28 across three random seeds). Replacing every feature with
-random numbers also scored better (1.18).
+| Question | Answer | Entry |
+|---|---|---|
+| Can the kernels predict the next day? | No. Pooled over eight contracts, daily IC is −0.044 for both targets tried, about 1.3 standard errors *below* the shuffled control. Linear ridge on the same features finds nothing either. | 11, 18 |
+| Can they forecast daily volatility? | Not beyond trailing volatility. | 16, 17 |
+| Does 14 years of daily history help? | Some rankings passed t ≥ 2, but none held up as a timing signal. Six-month momentum (t 2.4) is mostly 2018–24; one-day reversal is explained by contracts settling at different times of day; fixed tilts are allocations, not forecasts. | 22 |
+| Does the order book predict the next price move? | Yes, briefly. Book imbalance has an IC of 0.12–0.18 at one second and 0.06–0.24 at one minute. By 30 minutes it is 0.00–0.02 on crude, gas and copper, and 0.06 on corn. | 19 |
+| Is that tradeable? | Not by crossing the spread. The strongest readings earn at most 0.3 ticks over 18 months of data, against a one-tick spread. | 19, 27 |
+| Can it make other trades cheaper? | A little. Waiting up to a minute when the book leans against an order saves 4–11% of the half-spread. Measured on three sample months. | 21 |
+| Can short-term volatility be forecast? | Yes. Order flow adds to the standard benchmark (HAR) at 1 and 5 minutes on all four depth contracts. | 23, 27 |
+| Does volatility spread between markets? | Yes, for six of eight contracts, most often led by the S&P 500 future. Gas and corn mostly stand apart. | 25 |
+| Does the options market already know? | For crude's next day, yes. Over five days order flow still adds something. | 26 |
+| Does the kernel beat a linear model? | By a small, measured amount: volatility IC +0.003 to +0.007 (corn +0.019 at one minute), and one-second direction on three of four contracts (not corn). | 29, 34 |
+| Would a market maker use it? | Pulling quotes when the forecast is high cuts losses by 71–85% against always quoting (44–47% if quotes are pulled at random). No policy was profitable under the pessimistic fill rule. Under the optimistic one corn made money quoting, most without the forecast; crude, gas and copper still lost with every policy. | 30, 31 |
+| Was it one lucky stretch? | Not inside this window. The book signal, volatility forecast and quote-pulling result keep their sign in every quarter (weakest t 4.6). This says nothing about a different regime. | 33 |
 
-So the honest state of this project is: the pipeline is correct, and the
-strategy has no demonstrated edge on CL. Those are separate claims and
-this repository is careful to keep them apart.
+### Limits
+
+- One order-book snapshot per second, and no view of queue position. The
+  backtest shows both matter.
+- One 18-month window for the tick data.
+- The market-making test holds at most one contract, with a $1-a-side fee
+  assumed.
+- Some early depth results (entries 21 and 23) include a few contract-expiry
+  sessions that later tests drop (entry 24).
+
+### Corrections to the decision log
+
+Past entries are not rewritten, so read these with the log:
+
+- **Entry 19** is three sample months. Over the full 18 months the largest
+  edge is 0.31 ticks (the log says 0.4), and corn's IC at 30 minutes is 0.06
+  (t 4.7), not close to zero.
+- **Entry 24**: the 9.6× inventory-report spike is in *variance*, which is
+  about 3× in volatility. The 1.5–2× echo is also variance.
+- **Entry 26**: the 360 sessions are the data available; the scores come
+  from 215 (next day) and 211 (five days).
+
+---
+
+## Spring 2026 results are withdrawn
+
+**The headline result, Sharpe 1.56, was not real, and neither is any number
+in the Runs 1–25 history.**
+
+Five bugs were found after the semester. Four were time alignment: features
+from different months were lined up by row number, and the out-of-sample
+target was identically zero. The fifth leaked the future through full-sample
+normalisation.
+
+Fixing them exposed a larger problem: **Sharpe cannot tell skill from luck
+here.** On the fixed pipeline, a control with a shuffled target scored 1.15
+and one with random features scored 1.18, against 0.28 for the real strategy
+(three seeds). That is why the fall work scores forecasts directly, against
+controls and pass marks set in advance.
+
+`results_table.txt`, `next_steps.txt`, `run_configs.txt` and `pipeline.txt`
+hold that run history. Every result in them is invalid, and each carries a
+banner saying so. They are kept for the reasoning. See
+[`POSTMORTEM.md`](POSTMORTEM.md).
+
+---
+
+## Where to read
 
 | Document | What's in it |
-|----------|--------------|
-| [`POSTMORTEM.md`](POSTMORTEM.md) | All five bugs, how each was found, and exactly what they invalidated |
-| [`HANDOFF.md`](HANDOFF.md) | State of play, the invariants that must not be broken, the multi-asset brief |
-| [`TODO.md`](TODO.md) | Prioritised work list in plain language, with the reasoning for each item |
-| [`CLAUDE.md`](CLAUDE.md) | Setup, data layout, architecture, repo map |
+|---|---|
+| [`docs/architecture_decisions.md`](docs/architecture_decisions.md) | The decision log: 34 entries with method, evidence and limits |
+| [`docs/literature.md`](docs/literature.md) | Published work that bears on the project |
+| [`docs/ingestion_format.md`](docs/ingestion_format.md), [`docs/data_cleaning_standard.md`](docs/data_cleaning_standard.md) | How raw data becomes the cleaned format all eight contracts share |
+| [`POSTMORTEM.md`](POSTMORTEM.md) | The Spring 2026 bugs and what they invalidated |
+| [`FALL_2026_TASKS.md`](FALL_2026_TASKS.md), [`TODO.md`](TODO.md) | Work lists as they stood during the fall |
+| [`CLAUDE.md`](CLAUDE.md), [`HANDOFF.md`](HANDOFF.md) | Setup, pipeline architecture, and rules not to break. Written before the fall work: the contract-switch bug they list as open is fixed (entry 8) |
 
 ---
 
 ## Quick start
 
-Requires Python 3.14 (3.12+ should work). `data/` is gitignored — it is
-multi-GB and shared separately. Ask Rebecca.
+Requires Python 3.14 (3.12+ should work). Market data is not in git; the
+tests that need none are all `test_*.py`.
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
-# unit tests — no market data needed, run in seconds
-.venv/bin/python test_feature_alignment.py
-.venv/bin/python test_results_io.py
+# unit tests: 181 tests in 25 files, no market data needed
+for t in test_*.py; do .venv/bin/python "$t" || echo "FAILED $t"; done
 
-# the full backtest (Run 25 configuration)
-ARCH_VERSION=v2 SIGNAL_MODE=kalman KALMAN_Q=aggressive TUNE_KERNELS=0 \
-WARMUP_DAYS=60 VOL_SIZING=1 ENTRY_CHOPPY=1.50 EXIT_TRENDING=0.10 \
-EXIT_CHOPPY=0.35 .venv/bin/python run_backtest.py
+# with data: book imbalance by horizon, the kernel against ridge, market making
+.venv/bin/python horizon_check.py
+.venv/bin/python kernel_fair.py
+.venv/bin/python mm_backtest.py
 
-# falsification suite — needs data, ~25 minutes
+# with data: the pipeline's falsification suite
 .venv/bin/python validate_pipeline.py
 ```
 
 Run `validate_pipeline.py` after any change to feature construction,
-alignment, or the walk-forward engine. It re-runs the pipeline with the
-information it claims to use destroyed and checks that the results
-collapse. It is the thing that would have caught the original bugs.
+alignment or the walk-forward engine. It reruns the pipeline with the
+information it claims to use destroyed, and checks what survives.
 
 ---
 
 ## Layout
 
 ```
-run_backtest.py           Main entry point — full walk-forward pipeline
-feature_alignment.py      Master dollar-bar schedule, wall-clock as-of joins,
-                          causal expanding_zscore. All time handling goes here.
-validate_pipeline.py      Falsification suite (noise / shuffled-time /
-                          shuffled-target controls, across seeds)
-results_io.py             Results discovery that refuses to hand a control
-                          run to a reporting tool
-data_loader.py            Data → kernel-input bridge
-kernels/                  10 RKHS kernel layers
-backtesting/              Purged walk-forward engine, Kalman/OU signal
-                          extraction, nested CV, metrics
-analytics/                Bootstrap MC, stress tests, trade simulator
-reporting/                Chart theme
-```
+Data
+  ingest.py, ingest_csv.py    Raw Databento downloads to one parquet layout
+  clean.py, check_cleaned.py  Cleaning, and the checks on the cleaned files
+  depth_seconds.py            Order-book depth to one row per second
+  roll_gaps.py                Takes contract-switch gaps out of price changes
+  data_loader.py              Cleaned data to kernel inputs
 
-`results_table.txt`, `next_steps.txt`, `run_configs.txt` and `pipeline.txt`
-hold the original semester's run history. **Every number in them is
-invalid** and each carries a banner saying so. They are kept because the
-reasoning is worth reading even where the results are wrong.
+Daily pipeline
+  run_backtest.py             Walk-forward pipeline, any of the eight contracts
+  feature_alignment.py        All time handling: wall-clock joins, causal scaling
+  kernels/, backtesting/      Kernel layers; purged walk-forward engine
+  scoring.py                  Scores that read forecasts, not trading profit
+  validate_pipeline.py        Falsification suite
+  compare_targets.py, vol_compare.py, ridge_check.py, f1.py, f1_long.py
+
+Seconds to minutes
+  horizon_check.py, minute_check.py, seconds_check.py
+  kernel_retest.py, kernel_paired.py, kernel_fair.py
+  vol_ripples.py, spillover.py, implied_vol.py, vol_vs_implied.py
+  stability_check.py, timing_check.py
+
+Trading tests
+  exec_timing.py              Waiting out an adverse book
+  mm_backtest.py, mm_latency.py, mm_scorecard.py, mm_suite_check.py
+
+analytics/, reporting/        Monte Carlo, stress tests, chart theme
+```
 
 ---
 
 ## Deviations from `AI.md`
 
-This is Spring 2026 work, written before the org's `AI.md` conventions
-existed. It is archived as-is for provenance rather than retrofitted.
-Where it diverges, and why:
+The Spring code was written before the org's `AI.md` conventions, and the
+fall work kept its layout. Where it diverges:
 
 | Convention | This repo | Note |
-|------------|-----------|------|
-| Approved packages only | Uses `scikit-learn`, `matplotlib`, `pyarrow`, `tqdm`, `torch`, `gpytorch`, `transformers`, `yfinance` | None are on `approved-packages.md`. `scikit-learn` is load-bearing (ElasticNet, PCA); `pyarrow` reads the Parquet data. Would need dplynn's approval to carry forward. |
-| UV + `pyproject.toml` | `venv` + `requirements.txt` | `requirements.txt` is a `pip freeze`, so it also pins packages nothing imports. |
-| Settings in `config.json` | Environment variables | Every knob is an env var; `CLAUDE.md` and `HANDOFF.md` document them. |
-| No docstrings | Docstrings throughout the new modules | Deliberate: the docstrings in `feature_alignment.py` and `results_io.py` explain which bug each function exists to prevent. That context is the point. |
-| TDD, ≥1 test per feature | 29 tests, covering the alignment and results-selection modules only | The pipeline itself is largely untested. See `TODO.md`. |
-| Feature branch + PR, never commit to main | Followed for the remediation work | Five commits, branched and reviewed before merge. |
+|---|---|---|
+| Approved packages only | Uses `scikit-learn`, `matplotlib`, `pyarrow`, `tqdm`, `torch`, `gpytorch`, `transformers`, `yfinance`, and `databento` for ingestion | The Spring packages were not on `approved-packages.md` when this was written; `databento` was added in the fall. Check the current list before reusing. |
+| UV + `pyproject.toml` | `venv` + `requirements.txt` | |
+| Settings in `config.json` | Environment variables and command-line flags | |
+| No docstrings | Docstrings throughout | Deliberate: many explain which bug a function exists to prevent. |
+| TDD, at least one test per feature | 181 tests in 25 files | The original pipeline itself is still lightly tested. |
+| Feature branch + PR | Branches, but not every merge went through a PR | |
 
-Anyone continuing this work in a new repo should start from the
-conventions, not from this layout.
+Anyone continuing this work in a new repo should start from the conventions,
+not from this layout.
